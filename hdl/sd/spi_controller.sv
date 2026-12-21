@@ -1,5 +1,11 @@
 `default_nettype none
 
+// As SD cards are able to be communicated with using the SPI protocol, this
+// project uses a modified version of the SPI controller developed in class. The
+// main differences are (1) the DCLK and CS signals are completely decoupled
+// and are controlled independently by the SD controller and (2) there are two
+// different periods that the DCLK can operate at, for initialization purposes.
+
 module spi_con #(
         parameter CMD_WIDTH = 8,
         parameter DATA_WIDTH = 8,

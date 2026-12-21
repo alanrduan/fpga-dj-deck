@@ -1,18 +1,24 @@
-# DJ Deck FPGA Project
+# FPGA DJ Deck
+
+Load, edit, mix, and play two songs at the same time on an FPGA. 
 
 The DJ Deck reads raw PCM data from a microSD card and streams it through an
 audio pipeline to be processed and eventually played physically through a DAC.
+It supports simultaneously playback of up to two tracks with support for
+controls such as pause/play, looping, and cue points. Audio effects include
+volume control, filters, tempo control, scratching, and reverb.
+
+## Hardware
+
+RealDigital Urbana Board, I2S DAC, powered speakers, 64GB microSDXC card, rotary encoders. Pinout can be found from the constraints file in `xdc/top_level.xdc`.
+
+## Loading Songs
+
 You can convert mp3 files to 16-bit signed, little-endian 44.1kHz mono PCM with
 the FFmpeg command
 ```sh
 ffmpeg -i song.mp3 -f s16le -acodec pcm_s16le -ar 44100 -ac 1 song.pcm
 ```
-
-## Loading music onto the microSD card
-
-SD cards are addressed in blocks of 512 bytes. PCM files are just raw bytes of
-sound, so they can be written directly to the SD card.
-
 To load a song to the SD, with the SD card connected to the computer, run 
 ```sh
 diskutil list
@@ -63,8 +69,69 @@ The DJ board uses many rotary decoders, buttons, and switches to adjust the effe
 - `sw[13]`: enable looping of the splice
 - `sw[15]`: change audio to square wave (for debugging)
 
-## Implementation Details
+## Architecture
 
-The read latency of the SD card is around .0005 seconds, much smaller than the
-threshold determined for pre-filling DDR3 buffers to be useful. Therefore, we
-stream audio samples straight from SD to the audio processing pipeline.
+The DJ deck is implemented on the RealDigital Urbana FPGA board and supports two simultaneously playing tracks with independent playback controls and audio effects. Audio is stored as 44.1 kHz, 16-bit mono PCM on a 64 GB microSDXC card, streamed into BRAM, processed in hardware, mixed, and sent to an external DAC over I2S.
+
+```mermaid
+flowchart TD
+    SD["microSDXC card<br/>PCM samples + track metadata"] <--> SPI["SPI SD controller"]
+    SPI <--> ARB["SD read arbiter"]
+    ARB <--> A["Song controller A<br/>BRAM block cache"]
+    ARB <--> B["Song controller B<br/>BRAM block cache"]
+    A --> FXA["Track A audio effects"]
+    B --> FXB["Track B audio effects"]
+    FXA --> MIX["Audio mixer"]
+    FXB --> MIX
+    MIX --> I2S["I2S controller"]
+    I2S --> DAC["External DAC / audio output"]
+    CTRL["Rotary encoders, buttons, switches"] -. playback and effects .-> A
+    CTRL -. playback and effects .-> B
+    CTRL -. effect settings .-> FXA
+    CTRL -. effect settings .-> FXB
+```
+
+### SD Card Interface and Track Storage
+
+Rather than implementing an exFAT filesystem, we use a simple raw block layout. Block 0 contains a track directory, and blocks starting at address 1 contain contiguous PCM audio data. Each track-directory entry occupies 200 bits:
+
+```text
+[song_id:8][start_addr:32][cue_point_arr:128][end_addr:32]
+```
+
+A Python script formats the card, and an address-table reader on the FPGA loads the track boundaries and four saved cue points for song selection and navigation.
+
+The SD controller communicates with the card in SPI mode. A finite-state machine performs initialization (`CMD0`, `CMD8`, and repeated `CMD55`/`ACMD41`), then services single-block reads using `CMD17`. For each read, it waits for the `0xFE` data token and receives a 512-byte block. Two song controllers share this interface through an arbiter; when both request a block simultaneously, the arbiter prioritizes whichever controller was served least recently.
+
+### Song Controllers and BRAM Caching
+
+Each track has its own song controller, which translates playback position and scratching input into SD block requests and PCM sample addresses. Playback position is represented by a 40-bit address: 32 bits for the SD block and 8 bits for the sample index within that block (256 16-bit samples per block). A scratch offset is applied before selecting the block and sample.
+
+SD reads have non-negligible latency (approximately 0.5 ms in our measurements), while playback consumes a new sample every 22.7 µs. To avoid gaps, each song controller caches the current, next, and previous blocks in BRAM and fetches missing blocks ahead of playback. The implementation uses four BRAM buffers, simplifying address-to-buffer selection without requiring a modulo-3 operation on the block address.
+
+### Audio Processing Pipeline
+
+The audio pipeline is built from independent processing modules with a shared streaming handshake: each stage asserts a valid output when its processed PCM sample is ready and sends a read-backward pulse when it consumes an input sample. This makes the stages composable without requiring all effects to finish in a single clock cycle.
+
+The main processing blocks are:
+
+- Playback-speed adjustment: A resampler connects an upsampler -> 63-tap FIR low-pass filter -> downsampler. Resampling factors and FIR coefficients are precomputed with SciPy and stored in BRAM, avoiding runtime coefficient generation.
+- Three-band equalizer: Three 63-tap FIR filters split audio into bass (below ~482 Hz), midrange (~556–4016 Hz), and treble (above ~4589 Hz). Each band has an independently adjustable gain.
+- Echo: A BRAM-backed feedback delay adds half the amplitude of a delayed sample to the current sample. The 200 ms delay stores 8,820 samples at 44.1 kHz.
+- Two-track mixing: The independently processed track outputs are combined into the final PCM stream.
+
+To meet timing, each 63-tap FIR computes its sum of products over multiple FPGA clock cycles rather than as one long combinational path.
+
+### User Controls and Audio Output
+
+Quadrature rotary decoders turn encoder movement into playback and effect adjustments. 600-pulse-per-revolution encoders provide fine-grained scratching control, while 20-pulse-per-revolution encoders control audio effects. Buttons and switches provide additional playback functions, including track navigation, cue points, and looping.
+
+The mixed PCM stream is serialized by the I2S controller and sent to an external DAC, which produces the analog audio output.
+
+### Hardware Testing
+
+A separate UART test top level allows the audio modules to be tested without relying on live playback. It receives up to five seconds of PCM over UART, processes the samples in FPGA hardware, and returns the output over UART for comparison against software-generated reference audio.
+
+## Authors
+
+Created by Alan Duan and Eric Yee for our 6.2050 final project.

@@ -1,5 +1,9 @@
 `default_nettype none
 
+// Wrapper module for BRAM that holds 1 SD block of PCM samples. Since each
+// block is 512 bytes and each sample is 2 bytes, our addresses go from 0 to
+// 255.
+
 module pcm_buffer #(
     parameter SAMPLE_WIDTH = 16,
     parameter FIFO_DEPTH = 512

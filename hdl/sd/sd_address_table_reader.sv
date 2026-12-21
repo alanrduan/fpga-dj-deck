@@ -1,5 +1,9 @@
-
 `default_nettype none
+
+// The SD address table reader is responsible for reading block 0 of the SD card
+// and interpreting it as a directory of start, end, and cue point addresses for
+// each song. It does this after the SD card is initialized, and after block 0
+// is read into a BRAM.
 
 module sd_address_table_reader #(
     parameter NUM_TRACKS_SUPPORTED = 8,

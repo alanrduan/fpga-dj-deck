@@ -1,5 +1,14 @@
 `default_nettype none
 
+// The song controller abstracts the logic used to make requests to the SD
+// controller and outputs a stream of PCM samples to be fed into the audio
+// processing pipeline. On a high level, it loads the current, past, and next
+// playing block in the song over 4 PCM buffers to eliminate SD read latency
+// between blocks. Samples are addressed using a 40-bit addressing scheme, with
+// the top 32 bits being the SD block address, and the bottom 8 being the
+// address of the sample within a block, as inspired by virtual memory paging
+// addresses.
+
 module song_controller (
     input wire clk,
     input wire rst,

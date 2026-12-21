@@ -1,7 +1,7 @@
 `default_nettype none
 
-// Demonstrate functional I2S controller + DAC pipeline.
-// We generate a 440Hz square wave and feed it through the I2S controller to the DAC.
+// Write copies of 0xDEADBEEF onto the SD card, and verify 0xDEADBEEF shows up
+// on the seven-segment display.
 
 module top_level(
     input wire [15:0] sw,

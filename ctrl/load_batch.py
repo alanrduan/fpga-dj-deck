@@ -1,6 +1,4 @@
-
-    
-  
+"""Load a batch of PCM songs to an SD card and write a cue-point table."""
 import argparse
 import os
 import struct

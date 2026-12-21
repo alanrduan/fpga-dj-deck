@@ -1,5 +1,15 @@
 `default_nettype none
 
+// The SD arbiter is responsible for serving requests from two song controllers.
+// Since we have two songs that play at the same time, multiple concurrent read
+// requests to the SD controller are made. The arbiter handles this concurrency
+// and serves the least recently served song controller.
+//
+// In this implementation, each song controller asserts an individual request
+// signal, which stays asserted until the arbiter grants the request, which is
+// signaled by a one-cycle pulse of the respective grant wire, after which the
+// song controller knows to de-assert request.
+
 module sd_arbiter(
     input wire clk,
     input wire rst,

@@ -1,8 +1,5 @@
 `default_nettype none
 
-// Demonstrate functional I2S controller + DAC pipeline.
-// We generate a 440Hz square wave and feed it through the I2S controller to the DAC.
-
 module top_level(
     input wire clk_100mhz,
     input wire [15:0] sw,

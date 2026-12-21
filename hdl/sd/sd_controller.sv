@@ -1,5 +1,13 @@
 `default_nettype none
 
+// The SD controller is responsible for creating and sending commands specified
+// by the SD specification to an encapsulated SPI controller. Specifically, it
+// uses a single FSM to step through the SD initialization process as well as
+// issuing read commands to the SD card.
+//
+// For the purposes of this project, we do not implement CRC error checking, and
+// do not implement writes.
+
 module sd_controller(
     input wire clk,
     input wire rst,
